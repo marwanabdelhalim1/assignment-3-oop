@@ -68,12 +68,21 @@ std::vector<bgf::Move<char>> MemoryBoard::get_valid_moves(char symbol) const {
             }
         }
     }
-
     return moves;
 }
 
 std::vector<std::vector<char>> MemoryBoard::get_display_matrix() const {
-    return std::vector<std::vector<char>>(rows, std::vector<char>(columns, BLANK));
+    auto display = board;
+
+    for (int i = 0; i < rows; ++i) {
+        for (int j = 0; j < columns; ++j) {
+            if (display[i][j] != BLANK) {
+                display[i][j] = '#';
+            }
+        }
+    }
+
+    return display;
 }
 
 MemoryMinimaxPlayer::MemoryMinimaxPlayer(std::string name, char symbol)
