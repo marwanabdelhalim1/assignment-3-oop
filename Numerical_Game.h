@@ -1,11 +1,11 @@
 #pragma once
 
 #include "BoardGame_Framework.h"
-#include <vector>
-#include <string>
-#include <memory>
 #include <array>
+#include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 class NumericalBoard : public bgf::Board<int> {
 private:
@@ -22,6 +22,17 @@ public:
     std::unique_ptr<bgf::Board<int>> clone() const override;
     std::vector<bgf::Move<int>> get_valid_moves(int symbol) const override;
     bool is_number_used(int num) const;
+};
+
+class NumericalMinimaxPlayer : public bgf::Player<int> {
+private:
+    int opponent_symbol() const;
+    int minimax(bgf::Board<int>& sim_board, int depth, bool is_maximizing) const;
+
+public:
+    NumericalMinimaxPlayer(std::string name, int symbol);
+
+    std::optional<bgf::Move<int>> choose_move() override;
 };
 
 class NumericalConsoleUI : public bgf::ConsoleUI<int> {
