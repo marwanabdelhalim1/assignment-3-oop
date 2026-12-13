@@ -1,0 +1,15 @@
+#include "FourInARow_Game.h"
+
+void play_four_in_a_row() {
+    auto ui = std::make_shared<FourInARowConsoleUI>();
+    auto board = std::make_shared<FourInARowBoard>();
+    auto players = ui->setup_players();
+
+    bgf::GameEngine<char> game(board, players, ui);
+    game.run();
+}
+
+<< "4. Four-in-a-row\n"
+
+/* ya marwan
+dont for get to add this to the main function */
