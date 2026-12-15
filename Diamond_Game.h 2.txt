@@ -1,0 +1,59 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+#include "BoardGame_Framework.h"
+
+class DiamondBoard : public bgf::Board<char> {
+private:
+    enum class LineDir {
+        HORIZONTAL,
+        VERTICAL,
+        MAIN_DIAG,
+        ANTI_DIAG
+    };
+
+    char empty_symbol;
+    char blocked_symbol;
+    std::vector<std::pair<int, int>> history;
+
+    bool has_line_of_length(char sym, int length, LineDir dir) const;
+    std::vector<LineDir> directions_with_length(char sym, int length) const;
+    int evaluate_symbol(char sym) const;
+
+public:
+    DiamondBoard(char empty_sym = ' ', char blocked_sym = '#');
+
+    static bool is_diamond_cell(int r, int c);
+
+    bool update_board(const bgf::Move<char>& move) override;
+    bool undo_move() override;
+    bool is_win(const bgf::Player<char>* player) const override;
+    bool is_draw(const bgf::Player<char>* player) const override;
+    std::vector<bgf::Move<char>> get_valid_moves(char symbol) const override;
+    std::unique_ptr<bgf::Board<char>> clone() const override;
+
+    int heuristic_score(char ai_sym, char opp_sym) const;
+};
+
+class DiamondConsoleUI : public bgf::ConsoleUI<char> {
+public:
+    explicit DiamondConsoleUI(const std::string& title = "Diamond Tic-Tac-Toe");
+    bgf::Move<char> get_human_move(const bgf::Player<char>& player) override;
+};
+
+class DiamondMinimaxPlayer : public bgf::Player<char> {
+private:
+    char opponent_symbol;
+    int max_depth;
+
+    int minimax(bgf::Board<char>& board, int depth, bool is_maximizing,
+                int alpha, int beta) const;
+
+public:
+    DiamondMinimaxPlayer(const std::string& name, char symbol, char opponent_sym,
+                         int search_depth = 4);
+    std::optional<bgf::Move<char>> choose_move() const override;
+};

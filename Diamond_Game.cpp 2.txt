@@ -1,0 +1,287 @@
+#include "Diamond_Game.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace {
+constexpr int kDiamondTotalCells = 13;
+} // namespace
+
+DiamondBoard::DiamondBoard(char empty_sym, char blocked_sym)
+    : bgf::Board<char>(5, 5), empty_symbol(empty_sym), blocked_symbol(blocked_sym) {
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            grid[r][c] = is_diamond_cell(r, c) ? empty_symbol : blocked_symbol;
+        }
+    }
+}
+
+bool DiamondBoard::is_diamond_cell(int r, int c) {
+    if (r < 0 || r >= 5 || c < 0 || c >= 5) {
+        return false;
+    }
+    return (std::abs(r - 2) + std::abs(c - 2)) <= 2;
+}
+
+bool DiamondBoard::has_line_of_length(char sym, int length, LineDir dir) const {
+    int dr = 0;
+    int dc = 0;
+    switch (dir) {
+        case LineDir::HORIZONTAL:
+            dr = 0;
+            dc = 1;
+            break;
+        case LineDir::VERTICAL:
+            dr = 1;
+            dc = 0;
+            break;
+        case LineDir::MAIN_DIAG:
+            dr = 1;
+            dc = 1;
+            break;
+        case LineDir::ANTI_DIAG:
+            dr = 1;
+            dc = -1;
+            break;
+    }
+
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            int end_r = r + dr * (length - 1);
+            int end_c = c + dc * (length - 1);
+            if (end_r < 0 || end_r >= rows || end_c < 0 || end_c >= cols) {
+                continue;
+            }
+            bool all_match = true;
+            for (int k = 0; k < length; ++k) {
+                int cr = r + dr * k;
+                int cc = c + dc * k;
+                if (!is_diamond_cell(cr, cc) || grid[cr][cc] != sym) {
+                    all_match = false;
+                    break;
+                }
+            }
+            if (all_match) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+std::vector<DiamondBoard::LineDir> DiamondBoard::directions_with_length(char sym, int length) const {
+    std::vector<LineDir> dirs;
+    const LineDir all_dirs[4] = {
+        LineDir::HORIZONTAL,
+        LineDir::VERTICAL,
+        LineDir::MAIN_DIAG,
+        LineDir::ANTI_DIAG
+    };
+    for (LineDir d : all_dirs) {
+        if (has_line_of_length(sym, length, d)) {
+            dirs.push_back(d);
+        }
+    }
+    return dirs;
+}
+
+bool DiamondBoard::update_board(const bgf::Move<char>& move) {
+    int r = move.get_x();
+    int c = move.get_y();
+    char sym = move.get_symbol();
+
+    if (!is_diamond_cell(r, c) || grid[r][c] != empty_symbol) {
+        return false;
+    }
+
+    grid[r][c] = sym;
+    ++n_moves;
+    history.emplace_back(r, c);
+    return true;
+}
+
+bool DiamondBoard::undo_move() {
+    if (history.empty()) {
+        return false;
+    }
+    auto [r, c] = history.back();
+    history.pop_back();
+    grid[r][c] = empty_symbol;
+    if (n_moves > 0) {
+        --n_moves;
+    }
+    return true;
+}
+
+bool DiamondBoard::is_win(const bgf::Player<char>* player) const {
+    if (!player) {
+        return false;
+    }
+    char sym = player->get_symbol();
+    auto dirs3 = directions_with_length(sym, 3);
+    auto dirs4 = directions_with_length(sym, 4);
+
+    if (dirs3.empty() || dirs4.empty()) {
+        return false;
+    }
+
+    for (LineDir d3 : dirs3) {
+        for (LineDir d4 : dirs4) {
+            if (d3 != d4) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool DiamondBoard::is_draw(const bgf::Player<char>* player) const {
+    if (n_moves < kDiamondTotalCells) {
+        return false;
+    }
+    if (player && is_win(player)) {
+        return false;
+    }
+    return true;
+}
+
+std::vector<bgf::Move<char>> DiamondBoard::get_valid_moves(char symbol) const {
+    std::vector<bgf::Move<char>> moves;
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            if (is_diamond_cell(r, c) && grid[r][c] == empty_symbol) {
+                moves.emplace_back(r, c, symbol);
+            }
+        }
+    }
+    return moves;
+}
+
+std::unique_ptr<bgf::Board<char>> DiamondBoard::clone() const {
+    return std::make_unique<DiamondBoard>(*this);
+}
+
+int DiamondBoard::evaluate_symbol(char sym) const {
+    auto dirs3 = directions_with_length(sym, 3);
+    auto dirs4 = directions_with_length(sym, 4);
+
+    int score = static_cast<int>(dirs3.size()) * 15 + static_cast<int>(dirs4.size()) * 25;
+    if (!dirs3.empty() && !dirs4.empty()) {
+        for (LineDir d3 : dirs3) {
+            for (LineDir d4 : dirs4) {
+                if (d3 != d4) {
+                    score += 200;
+                }
+            }
+        }
+    }
+    return score;
+}
+
+int DiamondBoard::heuristic_score(char ai_sym, char opp_sym) const {
+    return evaluate_symbol(ai_sym) - evaluate_symbol(opp_sym);
+}
+
+DiamondConsoleUI::DiamondConsoleUI(const std::string& title)
+    : bgf::ConsoleUI<char>(title) {}
+
+bgf::Move<char> DiamondConsoleUI::get_human_move(const bgf::Player<char>& player) {
+    int r = 0;
+    int c = 0;
+    read_coordinates(player, r, c);
+    return bgf::Move<char>(r, c, player.get_symbol());
+}
+
+DiamondMinimaxPlayer::DiamondMinimaxPlayer(const std::string& name, char symbol,
+                                           char opponent_sym, int search_depth)
+    : bgf::Player<char>(name, symbol, bgf::PlayerType::AI),
+      opponent_symbol(opponent_sym),
+      max_depth(search_depth) {}
+
+int DiamondMinimaxPlayer::minimax(bgf::Board<char>& board, int depth, bool is_maximizing,
+                                 int alpha, int beta) const {
+    bgf::Player<char> self_probe("AI", symbol, bgf::PlayerType::AI);
+    bgf::Player<char> opp_probe("Opp", opponent_symbol, bgf::PlayerType::HUMAN);
+
+    if (board.is_win(&self_probe)) {
+        return 1000 - depth;
+    }
+    if (board.is_win(&opp_probe)) {
+        return -1000 + depth;
+    }
+    if (board.is_draw(&self_probe)) {
+        return 0;
+    }
+    if (depth >= max_depth) {
+        const auto* d_board = dynamic_cast<const DiamondBoard*>(&board);
+        return d_board ? d_board->heuristic_score(symbol, opponent_symbol) : 0;
+    }
+
+    char turn_sym = is_maximizing ? symbol : opponent_symbol;
+    auto moves = board.get_valid_moves(turn_sym);
+    if (moves.empty()) {
+        return 0;
+    }
+
+    if (is_maximizing) {
+        int best = std::numeric_limits<int>::min();
+        for (const auto& m : moves) {
+            if (!board.update_board(m)) {
+                continue;
+            }
+            int score = minimax(board, depth + 1, false, alpha, beta);
+            board.undo_move();
+            best = std::max(best, score);
+            alpha = std::max(alpha, best);
+            if (beta <= alpha) {
+                break;
+            }
+        }
+        return best;
+    } else {
+        int best = std::numeric_limits<int>::max();
+        for (const auto& m : moves) {
+            if (!board.update_board(m)) {
+                continue;
+            }
+            int score = minimax(board, depth + 1, true, alpha, beta);
+            board.undo_move();
+            best = std::min(best, score);
+            beta = std::min(beta, best);
+            if (beta <= alpha) {
+                break;
+            }
+        }
+        return best;
+    }
+}
+
+std::optional<bgf::Move<char>> DiamondMinimaxPlayer::choose_move() const {
+    if (!boardPtr) {
+        return std::nullopt;
+    }
+    auto copy = boardPtr->clone();
+    auto moves = copy->get_valid_moves(symbol);
+    if (moves.empty()) {
+        return std::nullopt;
+    }
+
+    int best_score = std::numeric_limits<int>::min();
+    bgf::Move<char> best_move = moves.front();
+
+    for (const auto& m : moves) {
+        if (!copy->update_board(m)) {
+            continue;
+        }
+        int score = minimax(*copy, 0, false,
+                            std::numeric_limits<int>::min(),
+                            std::numeric_limits<int>::max());
+        copy->undo_move();
+        if (score > best_score) {
+            best_score = score;
+            best_move = m;
+        }
+    }
+    return best_move;
+}
