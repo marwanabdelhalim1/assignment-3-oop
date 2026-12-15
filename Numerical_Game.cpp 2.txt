@@ -1,0 +1,185 @@
+#include "Numerical_Game.h"
+
+#include <algorithm>
+#include <limits>
+
+NumericalBoard::NumericalBoard(int empty_val)
+    : bgf::Board<int>(3, 3), empty_value(empty_val) {
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            grid[r][c] = empty_value;
+        }
+    }
+}
+
+bool NumericalBoard::line_sums_to_15(int a, int b, int c) const {
+    if (a == empty_value || b == empty_value || c == empty_value) {
+        return false;
+    }
+    return (a + b + c) == 15;
+}
+
+bool NumericalBoard::has_winning_line() const {
+    for (int i = 0; i < 3; ++i) {
+        if (line_sums_to_15(grid[i][0], grid[i][1], grid[i][2])) {
+            return true;
+        }
+        if (line_sums_to_15(grid[0][i], grid[1][i], grid[2][i])) {
+            return true;
+        }
+    }
+    if (line_sums_to_15(grid[0][0], grid[1][1], grid[2][2])) {
+        return true;
+    }
+    if (line_sums_to_15(grid[0][2], grid[1][1], grid[2][0])) {
+        return true;
+    }
+    return false;
+}
+
+bool NumericalBoard::is_number_used(int num) const {
+    return std::find(used_numbers.begin(), used_numbers.end(), num) != used_numbers.end();
+}
+
+bool NumericalBoard::update_board(const bgf::Move<int>& move) {
+    int r = move.get_x();
+    int c = move.get_y();
+    int num = move.get_symbol();
+
+    if (r < 0 || r >= rows || c < 0 || c >= cols) {
+        return false;
+    }
+    if (grid[r][c] != empty_value) {
+        return false;
+    }
+    if (num < 1 || num > 9 || is_number_used(num)) {
+        return false;
+    }
+
+    grid[r][c] = num;
+    ++n_moves;
+    history.emplace_back(r, c);
+    used_numbers.push_back(num);
+    return true;
+}
+
+bool NumericalBoard::undo_move() {
+    if (history.empty() || used_numbers.empty()) {
+        return false;
+    }
+    auto [r, c] = history.back();
+    history.pop_back();
+    used_numbers.pop_back();
+    grid[r][c] = empty_value;
+    if (n_moves > 0) {
+        --n_moves;
+    }
+    return true;
+}
+
+bool NumericalBoard::is_win(const bgf::Player<int>* /*player*/) const {
+    return has_winning_line();
+}
+
+bool NumericalBoard::is_draw(const bgf::Player<int>* player) const {
+    if (n_moves < rows * cols) {
+        return false;
+    }
+    if (is_win(player)) {
+        return false;
+    }
+    return true;
+}
+
+std::vector<bgf::Move<int>> NumericalBoard::get_valid_moves(int symbol) const {
+    // symbol here represents 1 for odd numbers {1,3,5,7,9}, or 2 for even numbers {2,4,6,8}
+    std::vector<int> pool = (symbol == 1)
+        ? std::vector<int>{1, 3, 5, 7, 9}
+        : std::vector<int>{2, 4, 6, 8};
+
+    std::vector<bgf::Move<int>> moves;
+    for (int num : pool) {
+        if (is_number_used(num)) {
+            continue;
+        }
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
+                if (grid[r][c] == empty_value) {
+                    moves.emplace_back(r, c, num);
+                }
+            }
+        }
+    }
+    return moves;
+}
+
+std::unique_ptr<bgf::Board<int>> NumericalBoard::clone() const {
+    return std::make_unique<NumericalBoard>(*this);
+}
+
+NumericalConsoleUI::NumericalConsoleUI(const std::string& title)
+    : bgf::ConsoleUI<int>(title) {}
+
+bgf::Move<int> NumericalConsoleUI::get_human_move(const bgf::Player<int>& player) {
+    int r = 0;
+    int c = 0;
+    int num = 0;
+    read_coordinates(player, r, c);
+    // Read the chosen number from console in UI layer
+    std::cin >> num;
+    return bgf::Move<int>(r, c, num);
+}
+
+NumericalSimpleAI::NumericalSimpleAI(const std::string& name, int pool_id, int opp_pool_id)
+    : bgf::Player<int>(name, pool_id, bgf::PlayerType::AI),
+      opponent_pool_id(opp_pool_id) {}
+
+int NumericalSimpleAI::score_move(bgf::Board<int>& board, const bgf::Move<int>& move) const {
+    if (!board.update_board(move)) {
+        return std::numeric_limits<int>::min();
+    }
+
+    int score = 0;
+    if (board.is_win(this)) {
+        score = 1000;
+    } else {
+        // Check if opponent has an immediate winning move on next turn
+        auto opp_moves = board.get_valid_moves(opponent_pool_id);
+        for (const auto& om : opp_moves) {
+            if (board.update_board(om)) {
+                bool opp_wins = board.is_win(this);
+                board.undo_move();
+                if (opp_wins) {
+                    score -= 500;
+                    break;
+                }
+            }
+        }
+    }
+
+    board.undo_move();
+    return score;
+}
+
+std::optional<bgf::Move<int>> NumericalSimpleAI::choose_move() const {
+    if (!boardPtr) {
+        return std::nullopt;
+    }
+    auto copy = boardPtr->clone();
+    auto moves = copy->get_valid_moves(symbol);
+    if (moves.empty()) {
+        return std::nullopt;
+    }
+
+    int best_score = std::numeric_limits<int>::min();
+    bgf::Move<int> best_move = moves.front();
+
+    for (const auto& m : moves) {
+        int s = score_move(*copy, m);
+        if (s > best_score) {
+            best_score = s;
+            best_move = m;
+        }
+    }
+    return best_move;
+}

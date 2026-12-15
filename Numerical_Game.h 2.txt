@@ -1,0 +1,45 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+#include "BoardGame_Framework.h"
+
+class NumericalBoard : public bgf::Board<int> {
+private:
+    int empty_value;
+    std::vector<std::pair<int, int>> history;
+    std::vector<int> used_numbers;
+
+    bool line_sums_to_15(int a, int b, int c) const;
+    bool has_winning_line() const;
+
+public:
+    explicit NumericalBoard(int empty_val = 0);
+
+    bool is_number_used(int num) const;
+    bool update_board(const bgf::Move<int>& move) override;
+    bool undo_move() override;
+    bool is_win(const bgf::Player<int>* player) const override;
+    bool is_draw(const bgf::Player<int>* player) const override;
+    std::vector<bgf::Move<int>> get_valid_moves(int symbol) const override;
+    std::unique_ptr<bgf::Board<int>> clone() const override;
+};
+
+class NumericalConsoleUI : public bgf::ConsoleUI<int> {
+public:
+    explicit NumericalConsoleUI(const std::string& title = "Numerical Tic-Tac-Toe");
+    bgf::Move<int> get_human_move(const bgf::Player<int>& player) override;
+};
+
+class NumericalSimpleAI : public bgf::Player<int> {
+private:
+    int opponent_pool_id;
+
+    int score_move(bgf::Board<int>& board, const bgf::Move<int>& move) const;
+
+public:
+    NumericalSimpleAI(const std::string& name, int pool_id, int opp_pool_id);
+    std::optional<bgf::Move<int>> choose_move() const override;
+};
