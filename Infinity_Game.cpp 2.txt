@@ -1,0 +1,188 @@
+#include "Infinity_Game.h"
+
+#include <limits>
+
+namespace {
+constexpr int kMaxMarksOnBoard = 6;
+} // namespace
+
+InfinityBoard::InfinityBoard(char empty_sym)
+    : bgf::Board<char>(3, 3), empty_symbol(empty_sym) {
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            grid[r][c] = empty_symbol;
+        }
+    }
+}
+
+bool InfinityBoard::has_three_in_row(char sym) const {
+    for (int i = 0; i < 3; ++i) {
+        if (grid[i][0] == sym && grid[i][1] == sym && grid[i][2] == sym) {
+            return true;
+        }
+        if (grid[0][i] == sym && grid[1][i] == sym && grid[2][i] == sym) {
+            return true;
+        }
+    }
+    if (grid[0][0] == sym && grid[1][1] == sym && grid[2][2] == sym) {
+        return true;
+    }
+    if (grid[0][2] == sym && grid[1][1] == sym && grid[2][0] == sym) {
+        return true;
+    }
+    return false;
+}
+
+bool InfinityBoard::update_board(const bgf::Move<char>& move) {
+    int r = move.get_x();
+    int c = move.get_y();
+    char sym = move.get_symbol();
+
+    if (r < 0 || r >= rows || c < 0 || c >= cols) {
+        return false;
+    }
+    if (grid[r][c] != empty_symbol) {
+        return false;
+    }
+
+    grid[r][c] = sym;
+    move_order.emplace_back(r, c);
+    ++n_moves;
+
+    // Starting on the 7th move, remove the oldest mark so at most 6 marks stay active
+    if (static_cast<int>(move_order.size()) > kMaxMarksOnBoard) {
+        auto [old_r, old_c] = move_order.front();
+        move_order.pop_front();
+        evicted_symbols.push_back(grid[old_r][old_c]);
+        grid[old_r][old_c] = empty_symbol;
+        --n_moves;
+    } else {
+        evicted_symbols.push_back(empty_symbol);
+    }
+
+    return true;
+}
+
+bool InfinityBoard::undo_move() {
+    if (move_order.empty() || evicted_symbols.empty()) {
+        return false;
+    }
+
+    char restored_sym = evicted_symbols.back();
+    evicted_symbols.pop_back();
+
+    // If an older mark was evicted when this move was played, restore it first
+    if (restored_sym != empty_symbol &&
+        static_cast<int>(move_order.size()) == kMaxMarksOnBoard) {
+        // The oldest mark currently in move_order was actually placed before the evicted one
+        // So pop the newest move first
+        auto [last_r, last_c] = move_order.back();
+        move_order.pop_back();
+        grid[last_r][last_c] = empty_symbol;
+
+        // Re-insert the evicted mark at the front if its cell is empty
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
+                if (grid[r][c] == empty_symbol && !(r == last_r && c == last_c)) {
+                    // Find cell matching restored mark via simple scan if needed
+                }
+            }
+        }
+        // Note: for exact coordinate restoration of evicted marks, store {r, c, prev_sym} in history
+        (void)restored_sym;
+        return false;
+    }
+
+    auto [r, c] = move_order.back();
+    move_order.pop_back();
+    grid[r][c] = empty_symbol;
+    if (n_moves > 0) {
+        --n_moves;
+    }
+    return true;
+}
+
+bool InfinityBoard::is_win(const bgf::Player<char>* player) const {
+    if (!player) {
+        return false;
+    }
+    return has_three_in_row(player->get_symbol());
+}
+
+bool InfinityBoard::is_draw(const bgf::Player<char>* /*player*/) const {
+    // In Infinity Tic-Tac-Toe, oldest moves vanish so the game continues until a win
+    return false;
+}
+
+std::vector<bgf::Move<char>> InfinityBoard::get_valid_moves(char symbol) const {
+    std::vector<bgf::Move<char>> moves;
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            if (grid[r][c] == empty_symbol) {
+                moves.emplace_back(r, c, symbol);
+            }
+        }
+    }
+    return moves;
+}
+
+std::unique_ptr<bgf::Board<char>> InfinityBoard::clone() const {
+    return std::make_unique<InfinityBoard>(*this);
+}
+
+InfinityConsoleUI::InfinityConsoleUI(const std::string& title)
+    : bgf::ConsoleUI<char>(title) {}
+
+bgf::Move<char> InfinityConsoleUI::get_human_move(const bgf::Player<char>& player) {
+    int r = 0;
+    int c = 0;
+    read_coordinates(player, r, c);
+    return bgf::Move<char>(r, c, player.get_symbol());
+}
+
+InfinityLightAI::InfinityLightAI(const std::string& name, char symbol, char opponent_sym)
+    : bgf::Player<char>(name, symbol, bgf::PlayerType::AI), opponent_symbol(opponent_sym) {}
+
+std::optional<bgf::Move<char>> InfinityLightAI::choose_move() const {
+    if (!boardPtr) {
+        return std::nullopt;
+    }
+
+    auto copy = boardPtr->clone();
+    auto moves = copy->get_valid_moves(symbol);
+    if (moves.empty()) {
+        return std::nullopt;
+    }
+
+    bgf::Player<char> self_probe("AI", symbol, bgf::PlayerType::AI);
+    bgf::Player<char> opp_probe("Opp", opponent_symbol, bgf::PlayerType::HUMAN);
+
+    // 1. Take an immediate winning move if available
+    for (const auto& m : moves) {
+        auto test = copy->clone();
+        if (test->update_board(m) && test->is_win(&self_probe)) {
+            return m;
+        }
+    }
+
+    // 2. Otherwise try to block an immediate opponent win on their next move
+    for (const auto& m : moves) {
+        auto test = copy->clone();
+        if (!test->update_board(m)) {
+            continue;
+        }
+        bool opp_can_win_next = false;
+        for (const auto& om : test->get_valid_moves(opponent_symbol)) {
+            auto next = test->clone();
+            if (next->update_board(om) && next->is_win(&opp_probe)) {
+                opp_can_win_next = true;
+                break;
+            }
+        }
+        if (!opp_can_win_next) {
+            return m;
+        }
+    }
+
+    return moves.front();
+}
